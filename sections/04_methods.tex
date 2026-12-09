@@ -17,7 +17,7 @@ arr/.style={-{Stealth[length=2mm]},line width=0.65pt}]
 \node[draw,rounded corners,align=center,text width=3.0cm,right=18mm of b,minimum height=16mm] (d) {Управляющий процесс\\обновление контекста};
 \draw[arr] (a)--node[right]{активации}(b);
 \draw[arr] (b)--node[right]{активации}(c);
-\draw[arr] (c.east)-|node[pos=0.24,right,font=\scriptsize]{логиты или идентификатор}(d.south);
+\draw[arr] (c.east)--node[midway,below=2pt,font=\scriptsize]{логиты или идентификатор}(d.south |- c.east)--(d.south);
 \draw[arr,dashed] (d.north)|- (a.east);
 \node[font=\scriptsize,align=center,below=6mm of c] {Три контейнера Ray на \textbf{одном} физическом компьютере};
 \end{tikzpicture}
