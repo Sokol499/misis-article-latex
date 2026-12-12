@@ -5,7 +5,7 @@
 \usepackage{amsthm,mathtools,tabularx,tikz,xurl}
 % Арабские номера таблиц согласованы с номерами рисунков.
 \renewcommand{\thetable}{\arabic{table}}
-\captionsetup[table]{name=Табл.}
+\captionsetup[table]{name=Табл.,labelformat=simple}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
 \newcommand{\eng}[1]{\foreignlanguage{english}{#1}}
 \newcommand{\code}[1]{\texttt{#1}}
@@ -28,5 +28,6 @@
 \input{sections/04_methods}
 \input{sections/05_experiments}
 \input{sections/06_conclusions}
+\clearpage
 \input{references.tex}
 \end{document}
