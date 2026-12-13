@@ -1,0 +1,20 @@
+name: Remove empty temporary branch
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/article-release-maintenance.yml]
+permissions:
+  contents: write
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Remove the temporary ref if it contains no separate commit
+        shell: bash
+        run: |
+          current=$(gh api "repos/$GH_REPO/git/ref/heads/article-v1.6-check" --jq '.object.sha')
+          test "$current" = 'bd2141cbef8d5399105eead78126c3bde4fcc32a'
+          gh api --method DELETE "repos/$GH_REPO/git/refs/heads/article-v1.6-check"
