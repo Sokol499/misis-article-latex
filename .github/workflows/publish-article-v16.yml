@@ -1,0 +1,49 @@
+name: Publish article PDF
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-article-v16.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ARTICLE_COMMIT: 960589babcb61817418b36038ea550af599e1a97
+      ARTICLE_SHA256: e3402129053b789f7ca0481e43d25b54d6757706d60c2c1b3d295b999fd9e309
+    steps:
+      - name: Fetch and verify the checked PDF
+        shell: bash
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/49083206316" --jq '.head_sha' | grep -Fx "$ARTICLE_COMMIT"
+          gh api "repos/$GH_REPO/actions/artifacts/16663296467/zip" > artifact.download
+          python3 - <<'PY'
+          from hashlib import sha256
+          from os import environ
+          from pathlib import Path
+          from zipfile import ZipFile, is_zipfile
+
+          source = Path('artifact.download')
+          if is_zipfile(source):
+              with ZipFile(source) as archive:
+                  pdf = archive.read('article.pdf')
+          else:
+              pdf = source.read_bytes()
+          if not pdf.startswith(b'%PDF-') or sha256(pdf).hexdigest() != environ['ARTICLE_SHA256']:
+              raise SystemExit('PDF failed verification against the successful build')
+          Path('article.pdf').write_bytes(pdf)
+          PY
+      - name: Publish article
+        shell: bash
+        run: |
+          gh api "repos/$GH_REPO/branches/main" --jq '.commit.sha' | grep -Fx "$GITHUB_SHA"
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" --jq '.parents[0].sha' | grep -Fx "$ARTICLE_COMMIT"
+          if gh api "repos/$GH_REPO/git/ref/tags/article-v1.6" --silent 2>/dev/null; then
+            echo 'Refusing to overwrite an existing article tag.'
+            exit 1
+          fi
+          gh release create article-v1.6 article.pdf --target "$ARTICLE_COMMIT" --latest --title 'Статья, версия 1.6' --notes 'Уточнены аннотация, ключевые слова и электронные источники. Таблицы и схема приведены к формату проверки.'
+          gh release view article-v1.6 --json isDraft,assets --jq '(.isDraft == false) and any(.assets[]; .name == "article.pdf")' | grep -Fx true
