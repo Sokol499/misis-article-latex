@@ -1,0 +1,34 @@
+name: Publish article PDF 1.7
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-article-1-7.yml]
+
+jobs:
+  publish:
+    if: github.event.head_commit.message == 'Опубликовать PDF версии 1.7'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ARTICLE_COMMIT: 78d70ad33328c079da205fb9083f1b17e0f2594f
+      ARTIFACT_ID: '17015159136'
+      PDF_SHA256: cfef9642c9e2de90376418c02cab5f244e67db484c6ead48d067899c947e73b4
+    steps:
+      - name: Download the verified article
+        run: |
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > article.pdf
+          printf '%s  article.pdf\n' "$PDF_SHA256" | sha256sum --check
+      - name: Publish the reviewed version
+        run: |
+          gh release create article-v1.7 article.pdf \
+            --target "$ARTICLE_COMMIT" \
+            --title "Статья, версия 1.7" \
+            --notes "Уточнены постановка задачи, описание эксперимента и выводы. Добавлены замеры времени по стадиям. Оформление таблиц и библиографии обновлено." \
+            --latest
+          gh release view article-v1.7 --json tagName,targetCommitish,url,assets
