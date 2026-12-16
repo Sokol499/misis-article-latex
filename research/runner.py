@@ -5,6 +5,7 @@ of its unavailable source. Full-context greedy decoding, no KV cache.
 """
 from __future__ import annotations
 import argparse
+from contextlib import ExitStack
 import csv
 import json
 import os
@@ -79,6 +80,11 @@ def make_shard_class(ray):
                 if mode == 'D3':
                     return last.argmax(dim=-1).to(torch.int64).cpu().numpy()
                 return last.detach().cpu().numpy()
+
+        def forward_timed(self, value, mode):
+            started = time.perf_counter_ns()
+            result = self.forward(value, mode)
+            return result, time.perf_counter_ns() - started
     return GPT2ShardActor
 
 
@@ -100,14 +106,22 @@ def create_pipeline(ray,model_name,n_layers,k=3,resources=None,bounds=None):
     return actors,metadata
 
 
-def distributed_greedy(ray,actors,input_ids,steps,mode):
+def distributed_greedy(ray,actors,input_ids,steps,mode,stage_timings=None):
     import numpy as np
     ids=list(input_ids)
     payload=0
-    for _ in range(steps):
+    for step in range(1, steps + 1):
         work=np.asarray([ids],dtype=np.int64)
-        for actor in actors:
-            work=ray.get(actor.forward.remote(work,mode))
+        for stage, actor in enumerate(actors, start=1):
+            if stage_timings is None:
+                work = ray.get(actor.forward.remote(work, mode))
+            else:
+                started = time.perf_counter_ns()
+                work, actor_ns = ray.get(actor.forward_timed.remote(work, mode))
+                call_ns = time.perf_counter_ns() - started
+                stage_timings.append({
+                    'step': step, 'stage': stage, 'actor_ns': actor_ns, 'call_ns': call_ns,
+                })
         payload+=int(np.asarray(work).nbytes)
         if mode=='D3': token=int(np.asarray(work).reshape(-1)[0])
         elif mode=='D0': token=int(np.asarray(work)[0,-1,:].argmax())
@@ -190,16 +204,26 @@ def benchmark(args):
              'logical_ray_nodes':len(ray.nodes()),'actors':metadata,
              'cases_evaluated':len(selected),'total_cases_generated':len(cases),
              'warmup':args.warmup,'repetitions':args.repeats,
-             'modes':stage_modes,'partition':partition_metadata,
+             'modes':stage_modes,'partition':partition_metadata,'stage_timings':args.stage_timings,
              'warning':'Times from THIS host only; local Ray nodes are not physical servers; payload bytes exclude transport/RPC overhead.'}
     (output/'environment.json').write_text(json.dumps(runtime,ensure_ascii=False,indent=2),encoding='utf-8')
     fields=('case_id','category','mode','repeat','prompt_tokens','new_tokens',
             'elapsed_ms','tokens_per_second','payload_bytes','predicted_payload_bytes','tokens_match','model')
     mismatches=[]
     csv_path=output/'measurements.csv'
-    with csv_path.open('w',newline='',encoding='utf-8') as f:
-        writer=csv.DictWriter(f,fieldnames=fields)
+    with ExitStack() as files:
+        measurements = files.enter_context(csv_path.open('w', newline='', encoding='utf-8'))
+        writer=csv.DictWriter(measurements,fieldnames=fields)
         writer.writeheader()
+        stage_writer = None
+        if args.stage_timings:
+            stage_file = files.enter_context(
+                (output / 'stage_timings.csv').open('w', newline='', encoding='utf-8')
+            )
+            stage_writer = csv.DictWriter(stage_file, fieldnames=(
+                'case_id', 'mode', 'repeat', 'step', 'stage', 'actor_ns', 'call_ns',
+            ))
+            stage_writer.writeheader()
         for ix,case in enumerate(selected,1):
             ids=case['input_ids']; steps=case['max_new_tokens']
             for _ in range(args.warmup):
@@ -208,10 +232,11 @@ def benchmark(args):
             expected=monolithic_greedy(model,ids,steps)
             for mode in stage_modes:
                 for repeat in range(args.repeats):
+                    stage_timings = [] if stage_writer is not None and mode.startswith('D') else None
                     t0=time.perf_counter()
                     if mode=='B0': result=monolithic_greedy(model,ids,steps); payload=0
                     elif mode=='B1': result=monolithic_optimized_greedy(model,ids,steps); payload=0
-                    else: result,payload=distributed_greedy(ray,actors,ids,steps,mode)
+                    else: result,payload=distributed_greedy(ray,actors,ids,steps,mode,stage_timings)
                     elapsed=time.perf_counter()-t0
                     match=(result==expected)
                     pred=predicted_payload(mode,len(ids),steps,vocab_size)
@@ -221,6 +246,11 @@ def benchmark(args):
                         'elapsed_ms':round(elapsed*1000,4),
                         'tokens_per_second':round(steps/elapsed,4),'payload_bytes':payload,
                         'predicted_payload_bytes':pred,'tokens_match':match,'model':args.model})
+                    if stage_timings:
+                        stage_writer.writerows(
+                            dict(case_id=case['case_id'], mode=mode, repeat=repeat, **timing)
+                            for timing in stage_timings
+                        )
                     if not match: mismatches.append({'case_id':case['case_id'],'mode':mode,'repeat':repeat,
                         'expected':expected,'observed':result})
             print(f'[{ix}/{len(selected)}] {case["case_id"]} complete',flush=True)
@@ -245,6 +275,7 @@ def main():
     ap.add_argument('--seed',type=int,default=42)
     ap.add_argument('--bounds',default='',help='Optional comma-separated boundaries e.g. 0,1,3,6')
     ap.add_argument('--profile-json',default='',help='JSON cost profile for automatic DP partition')
+    ap.add_argument('--stage-timings', action='store_true', help='Record actor and call timings per token and stage')
     a=ap.parse_args()
     if a.limit<0 or a.limit>144 or a.repeats<1 or a.warmup<0: ap.error('Invalid limit/repeats/warmup')
     benchmark(a)

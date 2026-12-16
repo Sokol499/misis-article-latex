@@ -40,6 +40,8 @@ jobs:
           else
             python -m research.runner --limit 4 --repeats 1 --warmup 0 --output research/results/pilot
           fi
+      - name: Profile three Ray stages on tiny-gpt2
+        run: python -m research.runner --limit 4 --repeats 3 --warmup 1 --modes B0,D0,D3 --stage-timings --output research/results/stage_profile
       - name: Upload measured results, including failures
         if: always()
         uses: actions/upload-artifact@v4
