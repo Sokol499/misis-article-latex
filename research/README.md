@@ -19,6 +19,7 @@
 | --- | --- | --- |
 | Tiny-gpt2: полная нагрузка B0 и D0–D3 | 144 сценария × 5 режимов × 3 повтора = **2160 измерений**, без несовпадений токенов | [GitHub Actions](https://github.com/Sokol499/misis-article-latex/actions/runs/43957992903) |
 | Равноценная оптимизация монолита B1 | 144 × 3 режима × 3 повтора = **1296 измерений**, без несовпадений | [GitHub Actions](https://github.com/Sokol499/misis-article-latex/actions/runs/43959669451) |
+| Замеры по стадиям на tiny-gpt2 | 36 запусков B0, D0 и D3 с полным совпадением токенов, 1152 записи таймеров D0 и D3 | [Журнал](evidence/stage_profile_tiny_gpt2.zip), [GitHub Actions](https://github.com/Sokol499/misis-article-latex/actions/runs/49828425993) |
 | DistilGPT2 (шесть блоков) | Режимы B0 и D0–D3; **20/20** проверок совпадения | [GitHub Actions](https://github.com/Sokol499/misis-article-latex/actions/runs/43958295945) |
 | Равномерное и выбранное DP-разбиение | Два фактически выполненных варианта на DistilGPT2, **80/80** проверок | [GitHub Actions](https://github.com/Sokol499/misis-article-latex/actions/runs/43959252024) |
 | Алгоритм и спецификация нагрузки | **14 модульных тестов** | [GitHub Actions](https://github.com/Sokol499/misis-article-latex/actions/workflows/research.yml) |
@@ -42,6 +43,14 @@ python -m unittest discover -s research/tests -v
 ```bash
 python -m research.runner --model sshleifer/tiny-gpt2 --limit 4 --repeats 2 --output research/results/pilot
 ```
+
+Замеры по стадиям на первых четырёх сценариях:
+
+```bash
+python -m research.runner --limit 4 --repeats 3 --warmup 1 --modes B0,D0,D3 --stage-timings --output research/results/stage_profile
+```
+
+В `stage_timings.csv` каждая строка описывает один шаг генерации и один вызов исполнителя. `actor_ns` измеряется внутри исполнителя от начала обработки запроса до подготовки результата. `call_ns` измеряется в управляющем процессе от отправки вызова до получения результата и включает `actor_ns`. Интервалы записаны в наносекундах. Сопоставление с основными сериями проводится отдельно, поскольку дополнительные таймеры и сбор записей входят в инструментированный запуск.
 
 Полный прогон 144 сценариев:
 
