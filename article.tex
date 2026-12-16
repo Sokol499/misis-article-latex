@@ -2,7 +2,7 @@
 % Сборка: tectonic article.tex; проект использует оригинальный misisarticle.cls.
 % Файл misisarticle.cls не заменять: сохраняется оригинал в форке.
 \documentclass{misisarticle}
-\usepackage{mathtools,flafter,xurl}
+\usepackage{mathtools,flafter,xurl,needspace}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcommand{\eng}[1]{\foreignlanguage{english}{#1}}
 \newcommand{\code}[1]{\texttt{#1}}
@@ -23,8 +23,9 @@
 \input{sections/03_problem_statement}
 \input{sections/04_methods}
 \input{sections/05_experiments}
+\Needspace{12\baselineskip}
 \input{sections/06_conclusions}
-\newpage
+\Needspace{6\baselineskip}
 \renewcommand{\refname}{ЛИТЕРАТУРА}
 \input{references.tex}
 \end{document}
